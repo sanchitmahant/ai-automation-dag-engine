@@ -1,6 +1,8 @@
 # AI Automation DAG & Human-in-the-Loop (HITL) Engine
 
-<p align="center"><a href="https://sanchitkaushal.com/apps/ai-automation-studio/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-Interactive_Studio-10b981?style=for-the-badge" alt="Live Demo"/></a></p>
+<p align="center"><a href="https://ai-automation-dag-engine.vercel.app/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-ai--automation--dag--engine.vercel.app-6366f1?style=for-the-badge" alt="Live Demo"/></a></p>
+
+> Secondary Unified Workbench Studio: [sanchitkaushal.com/apps/ai-automation-studio/](https://sanchitkaushal.com/apps/ai-automation-studio/)
 
 <p align="center"><img src="./assets/demo.gif" alt="ai-automation-dag-engine interactive walkthrough" width="100%"/></p>
 
@@ -39,9 +41,12 @@ flowchart LR
 pip install -e ".[dev]"
 pytest -v
 uvicorn ai_automation_engine.api:app --host 127.0.0.1 --port 8090
+
+# Or spin up self-hosted n8n + local Ollama sidecar:
+docker compose -f docker-compose.n8n-ollama.yml up -d
 ```
 
-Open `http://127.0.0.1:8090` for the interactive HITL & DLQ Web Studio, or run the FastMCP stdio tool server:
+Open `http://127.0.0.1:8090` for the blueprint State-Graph & HITL Web Studio (plus Tab 4 for exportable n8n HITL webhook JSON), or run the FastMCP stdio tool server:
 
 ```bash
 python -m ai_automation_engine.mcp_server
