@@ -43,6 +43,13 @@ Also ships with **`docker-compose.n8n-ollama.yml`** to pair the FastAPI DAG engi
 
 ---
 
+## Error Analysis & Engineering Trade-Offs (What Broke & What I Learned)
+
+1. **Parentheses in Academic Titles Broke Naive DOI Regex Grounding:** Crossref citation checks initially misclassified valid academic references containing parenthetical subtitles until normalizing stripped metadata tokens and requiring literal `HTTP 200` `api.crossref.org` confirmation (`verify_dois_fail_closed()`).
+2. **Retries Without Idempotency Keys Cause Duplicate Webhooks:** Simply wrapping external webhook dispatch in retry loops fires double downstream side effects during transient timeouts. Keying SQLite WAL state rows by `idempotency_key` before running the first step keeps replays and manual DLQ approvals strictly idempotent.
+
+---
+
 ## Failure Mode Handling
 
 | Failure Condition | System Safeguard | Outcome |
