@@ -1,5 +1,10 @@
 # AI Automation DAG & Human-in-the-Loop (HITL) Engine
 
+<p align="center"><a href="https://sanchitkaushal.com/apps/ai-automation-studio/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-Interactive_Studio-10b981?style=for-the-badge" alt="Live Demo"/></a></p>
+
+<p align="center"><img src="./assets/demo.gif" alt="ai-automation-dag-engine interactive walkthrough" width="100%"/></p>
+
+
 Production-style **Agentic AI workflow orchestration service** built with **FastAPI**, **Pydantic v2**, **SQLite WAL**, and **FastMCP**. Automations parse untrusted inputs behind a prompt-injection & Luhn PII firewall, enforce idempotency locks, isolate permanent errors in a replayable Dead-Letter Queue (DLQ), verify DOIs live against Crossref, and park irreversible actions until an explicit human approval or rejection arrives.
 
 ## System Architecture
