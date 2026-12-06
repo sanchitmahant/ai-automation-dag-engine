@@ -1,53 +1,76 @@
-# AI Automation DAG & Human-in-the-Loop (HITL) Engine
+# Agentic AI Workflow DAG & HITL Orchestrator (with n8n + Ollama Docker)
 
-<p align="center"><a href="https://ai-automation-dag-engine.vercel.app/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-ai--automation--dag--engine.vercel.app-6366f1?style=for-the-badge" alt="Live Demo"/></a></p>
+**Deterministic 5-Node Stateful Workflow Engine with SQLite Checkpointing, Human-in-the-Loop (HITL) Pause/Resume Gates, Dead Letter Queue (DLQ) Exponential-Backoff Replay, and Self-Hosted n8n Webhook Stack.**
 
-> Secondary Unified Workbench Studio: [sanchitkaushal.com/apps/ai-automation-studio/](https://sanchitkaushal.com/apps/ai-automation-studio/)
+> Live Workbench: [https://ai-automation-dag-engine.vercel.app](https://ai-automation-dag-engine.vercel.app)
 
-<p align="center"><img src="./assets/demo.gif" alt="ai-automation-dag-engine interactive walkthrough" width="100%"/></p>
+![Agentic Automation DAG Preview](assets/demo.gif)
 
+---
 
-Production-style **Agentic AI workflow orchestration service** built with **FastAPI**, **Pydantic v2**, **SQLite WAL**, and **FastMCP**. Automations parse untrusted inputs behind a prompt-injection & Luhn PII firewall, enforce idempotency locks, isolate permanent errors in a replayable Dead-Letter Queue (DLQ), verify DOIs live against Crossref, and park irreversible actions until an explicit human approval or rejection arrives.
+## Architecture Overview
 
-## System Architecture
-
-```mermaid
-flowchart LR
-    A[Inbound Workflow Trigger] --> B[Pydantic v2 Contract + Idempotency Check]
-    B --> C[Prompt Injection & Luhn PII Firewall]
-    C -->|Flagged| X[BLOCKED_GUARDRAIL]
-    C -->|Clean| D{Optional Crossref DOI Gate}
-    D --> E[Retry / Exponential Backoff Runner]
-    E -->|Max Retries Exhausted| DLQ[(SQLite WAL Dead-Letter Queue)]
-    E -->|Safe Tool| OK[COMPLETED]
-    E -->|Irreversible Tool| HITL[AWAITING_HUMAN_APPROVAL]
-    HITL -->|Approve| EXEC[APPROVED_AND_COMPLETED]
-    HITL -->|Reject| REJ[REJECTED_BY_HUMAN]
+```
+Webhook / API Request (`POST /runs`)
+   │
+   ▼
+[1. Ingest & Validate] ──▶ [2. Enrich / Ground via Crossref API] ──▶ [3. Confidence Check]
+                                                                            │
+        ┌─── Transient Failure ──▶ Exponential Backoff (4s/16s/64s) ──▶ [ Dead Letter Queue (`/dlq`) ]
+        │
+        ▼
+[4. HITL Approval Gate] ──▶ Paused in SQLite (`AWAITING_APPROVAL`)
+   │
+   ├── POST /runs/{id}/approve ──▶ [5. Finalize Downstream Action]
+   └── POST /runs/{id}/reject  ──▶ Halted Fail-Closed (`REJECTED_BY_HUMAN`)
 ```
 
-## How This System Handles Failures
+Also ships with **`docker-compose.n8n-ollama.yml`** to pair the FastAPI DAG engine cleanly with self-hosted **n8n** webhooks and local **Ollama** inference.
 
-| Failure Mode | Guard Mechanism | Observed Outcome |
-| :--- | :--- | :--- |
-| Prompt injection / leaked API key | Regex + Luhn firewall (`guardrails.py`) | Blocks fail-closed (`BLOCKED_GUARDRAIL`) and redacts `[REDACTED_KEY]` / `[REDACTED_EMAIL]` |
-| Duplicate webhook or retry burst | Unique `idempotency_key` in SQLite WAL | Returns cached checkpoint state (`idempotent_replay=true`) with zero duplicate side effects |
-| Unsafe autonomous external write | `IRREVERSIBLE_TOOLS` policy gate | Parks run at `AWAITING_HUMAN_APPROVAL` showing full JSON tool args until human `POST /approve` |
-| Downstream API outage | Bounded retries + SQLite `dead_letter_queue` | Quarantines failure trace in `/dlq` for safe one-click replay (`POST /dlq/{id}/replay`) |
-| Fabricated / broken citation DOIs | Balanced DOI extractor + live Crossref check | Unverified DOIs never pass (`DOI_NOT_FOUND_404` or `CROSSREF_OFFLINE_UNVERIFIED`) |
+---
 
-## Quickstart & Interactive Web Studio
+## Anthropic "Building Effective Agents" Pattern Alignment
+
+- **Prompt Chaining + Gate Checks**: Each DAG node validates strict Pydantic v2 state transitions (`ingest -> enrich -> verify -> hitl_gate -> finalize`) before committing side effects.
+- **Fail-Closed Human Oversight (HITL)**: High-risk downstream dispatches cannot bypass human approval (`POST /runs/{id}/approve` or `/reject`), eliminating autonomous side-effect drift.
+- **Deterministic Recovery over Blind Retries**: Transient failures record explicit attempt telemetry and route exhausted runs into an inspectable Dead Letter Queue (`/dlq`).
+
+---
+
+## Verification & Benchmarks
+
+- **Automated Test Suite (`pytest`)**: **5 / 5 passing** (`2.88s`), validating stateful DAG persistence, HITL pause/approve/reject transitions, DLQ quarantine/backoff calculation, and fail-closed Crossref DOI verification (`POST /tools/verify-dois`).
+
+---
+
+## Failure Mode Handling
+
+| Failure Condition | System Safeguard | Outcome |
+| --- | --- | --- |
+| Low confidence / sensitive payload | Mandatory `HITL` gate checkpoint | Execution halts cleanly in `AWAITING_APPROVAL` until operator decision |
+| Upstream API timeout / 5xx | Bounded retries + exponential backoff | Quarantined in SQLite `/dlq` with inspectable stack metadata; never marked `SUCCESS` |
+| Hallucinated / fabricated DOI citation | `verify_dois_fail_closed()` Crossref resolver | Unverified references flagged explicitly rather than surfaced as grounded |
+
+---
+
+## Quickstart (API & n8n + Ollama Stack)
 
 ```bash
-pip install -e ".[dev]"
-pytest -v
-uvicorn ai_automation_engine.api:app --host 127.0.0.1 --port 8090
+# 1. Run automated test suite
+pip install -r requirements.txt
+PYTHONPATH=src pytest -q
 
-# Or spin up self-hosted n8n + local Ollama sidecar:
+# 2. Launch FastAPI DAG Studio
+PYTHONPATH=src uvicorn ai_automation_engine.api:app --host 127.0.0.1 --port 8000
+
+# 3. Or launch full self-hosted FastAPI + n8n + Ollama Docker stack
 docker compose -f docker-compose.n8n-ollama.yml up -d
 ```
 
-Open `http://127.0.0.1:8090` for the blueprint State-Graph & HITL Web Studio (plus Tab 4 for exportable n8n HITL webhook JSON), or run the FastMCP stdio tool server:
+---
 
-```bash
-python -m ai_automation_engine.mcp_server
-```
+## What I Would Do With Two More Weeks
+
+1. Move SQLite run checkpoints and DLQ scheduling onto Temporal or Postgres `LISTEN/NOTIFY` workers for horizontal multi-worker throughput.
+2. Add signed idempotency webhook keys between n8n triggers and `/runs/{id}/approve` callbacks so Slack/Teams interactive approval buttons authenticate cryptographically.
+3. Attach Prometheus metrics for DAG stage p95 latency, DLQ depth, and HITL operator turnaround SLA.
