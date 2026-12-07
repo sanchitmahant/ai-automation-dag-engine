@@ -18,6 +18,8 @@ from .contracts import (
 )
 from .dag_runner import WorkflowOrchestrator
 from .guardrails import verify_dois_fail_closed
+from .langgraph_state import build_refund_approval_graph
+from pydantic import BaseModel, Field
 
 app = FastAPI(title="AI Automation DAG & HITL Engine", version="1.0.0")
 app.add_middleware(
@@ -29,6 +31,19 @@ app.add_middleware(
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 orchestrator = WorkflowOrchestrator()
+refund_state_graph = build_refund_approval_graph()
+
+
+class LangGraphInvokeRequest(BaseModel):
+    invoice_id: str = Field(default="INV-904", min_length=2, max_length=64)
+    amount_gbp: float = Field(default=125.0, gt=0, le=100000)
+    thread_id: str | None = None
+
+
+class LangGraphResumeRequest(BaseModel):
+    thread_id: str = Field(..., min_length=3, max_length=80)
+    manager_approved: bool = True
+    reviewer: str = Field(default="manager_ops", max_length=64)
 
 
 @app.get("/")
@@ -109,3 +124,24 @@ def replay_dlq(dlq_id: str) -> RunStateResponse:
 @app.post("/verify/doi", response_model=DoiVerificationReport)
 def verify_doi(req: DoiVerifyRequest) -> DoiVerificationReport:
     return verify_dois_fail_closed(req.text, verify_live=req.verify_live)
+
+
+@app.post("/v1/langgraph/invoke")
+def langgraph_invoke(req: LangGraphInvokeRequest) -> Dict[str, Any]:
+    return refund_state_graph.invoke(
+        {"invoice_id": req.invoice_id, "amount_gbp": req.amount_gbp},
+        thread_id=req.thread_id,
+    )
+
+
+@app.post("/v1/langgraph/resume")
+def langgraph_resume(req: LangGraphResumeRequest) -> Dict[str, Any]:
+    try:
+        return refund_state_graph.resume(
+            req.thread_id,
+            state_patch={"manager_approved": req.manager_approved, "reviewer": req.reviewer},
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
